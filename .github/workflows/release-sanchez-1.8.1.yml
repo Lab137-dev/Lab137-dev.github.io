@@ -1,0 +1,21 @@
+name: Publish U.S.S. Sanchez 1.8.1
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-sanchez-1.8.1.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd wallpapers/uss-sanchez
+          cat USS-Sanchez-1.8.1.part1 USS-Sanchez-1.8.1.part2 > USS-Sanchez-1.8.1.apk
+          echo "6f23c60afe1955358302a3733d1d800e7c3ac678828f2343f2802a41bfc00bd2  USS-Sanchez-1.8.1.apk" | sha256sum -c -
+          gh release create uss-sanchez-v1.8.1 USS-Sanchez-1.8.1.apk --target "$GITHUB_SHA" --title "U.S.S. Sanchez v1.8.1" --notes "Voyager-era LCARS live wallpaper and interactive PADD for Android. Includes the classified dossier, personnel portraits and technical exhibits. Password hints become available after three unsuccessful attempts."
