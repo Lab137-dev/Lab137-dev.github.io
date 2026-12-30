@@ -1,24 +1,41 @@
 plugins { id 'com.android.application' }
+
+// The permanent package is new exactly once; old debug-signed development
+// builds can stay installed. Only the owner-controlled LAB137 key signs it.
+def keyPath = System.getenv('LAB137_ANDROID_KEYSTORE_PATH')
+def labPassword = System.getenv('LAB137_ANDROID_KEYSTORE_PASSWORD')
+def hasLab137Key = keyPath && labPassword && file(keyPath).isFile()
 android {
     namespace 'com.lab137.tv.wordsearch'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.lab137.tv.wordsearch'
+        applicationId 'com.lab137.tv.wordsearch.release'
         minSdk 23
         targetSdk 35
-        versionCode 2
-        versionName '0.2.0'
+        versionCode 3
+        versionName '0.3.0'
+        manifestPlaceholders = [appLabel: 'LAB137TV Word Search']
     }
-    flavorDimensions 'installMode'
-    productFlavors {
-        standard {
-            dimension 'installMode'
-            manifestPlaceholders = [appLabel: 'LAB137TV Word Search']
+    signingConfigs {
+        if (hasLab137Key) {
+            lab137 {
+                storeFile file(keyPath)
+                storePassword labPassword
+                keyAlias 'lab137-android'
+                keyPassword labPassword
+                storeType 'PKCS12'
+            }
         }
-        sideBySide {
-            dimension 'installMode'
-            applicationIdSuffix '.v02'
-            manifestPlaceholders = [appLabel: 'Crumb Word Search 0.2 (Test)']
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview03'
+            versionNameSuffix '-preview'
+            manifestPlaceholders = [appLabel: 'Crumb Word Search 0.3 Preview']
+        }
+        release {
+            if (hasLab137Key) signingConfig signingConfigs.lab137
+            minifyEnabled false
         }
     }
     compileOptions {
@@ -31,8 +48,14 @@ android {
 }
 tasks.register('syncGameAssets', Sync) {
     from(rootProject.file('..')) {
-        include 'index.html', 'style.css', 'engine.js', 'themes.js', 'crumb.js', 'game.js'
+        include 'index.html', 'style.css', 'engine.js', 'themes.js', 'sky.js', 'crumb.js', 'game.js'
     }
     into(layout.buildDirectory.dir("generated/wordsearchAssets"))
 }
 tasks.named('preBuild').configure { dependsOn tasks.named('syncGameAssets') }
+// Never silently produce an unsigned release if a maintainer requested it.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.name == 'assembleRelease' || it.name == 'bundleRelease' } && !hasLab137Key) {
+        throw new GradleException('LAB137 release signing key required. Follow tools/android-signing/README.md.')
+    }
+}

@@ -20,7 +20,7 @@ jobs:
           node-version: '22'
       - name: Test puzzle generator
         run: node lab137tv/word-search/tests/engine.test.cjs
-      - name: Browser UI smoke test
+      - name: Browser and tablet-touch UI smoke test
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
@@ -47,49 +47,101 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Assemble offline Android playtests
-        working-directory: lab137tv/word-search/android
-        run: gradle :app:assembleStandardDebug :app:assembleSideBySideDebug --no-daemon
-      - name: Verify signed APKs
-        run: |
-          cp lab137tv/word-search/android/app/build/outputs/apk/standard/debug/app-standard-debug.apk LAB137TV-Word-Search-0.2.0.apk
-          cp lab137tv/word-search/android/app/build/outputs/apk/sideBySide/debug/app-sideBySide-debug.apk LAB137TV-Word-Search-0.2.0-Side-by-Side.apk
-          for apk in LAB137TV-Word-Search-0.2.0*.apk; do
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
-            sha256sum "$apk"
-          done
-      - name: Compare previous signing certificate
-        id: upgrade
+      - name: Check LAB137 signing registration
+        id: signing
         env:
-          GH_TOKEN: ${{ github.token }}
+          KEY_B64: ${{ secrets.LAB137_ANDROID_KEYSTORE_B64 }}
+          LAB137_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.LAB137_ANDROID_KEYSTORE_PASSWORD }}
+          CERT_SHA: ${{ vars.LAB137_ANDROID_CERT_SHA256 }}
         run: |
-          mkdir -p "$RUNNER_TEMP/previous"
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          if gh release download lab137tv-word-search-v0.1.0 -p LAB137TV-Word-Search-0.1.0.apk -D "$RUNNER_TEMP/previous"; then
-            old=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/LAB137TV-Word-Search-0.1.0.apk" | grep 'certificate SHA-256 digest')
-            new=$("$signer" verify --print-certs LAB137TV-Word-Search-0.2.0.apk | grep 'certificate SHA-256 digest')
-            if [ "$old" = "$new" ]; then
-              echo "upgrade=compatible" >> "$GITHUB_OUTPUT"
-              echo "The standard APK can upgrade 0.1.0 without removing the existing installation." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "upgrade=side-by-side" >> "$GITHUB_OUTPUT"
-              echo "Debug certificates differ. Use the side-by-side APK to retain the original installation." >> "$GITHUB_STEP_SUMMARY"
-            fi
+          if [ -z "$KEY_B64$LAB137_ANDROID_KEYSTORE_PASSWORD$CERT_SHA" ]; then
+            echo "mode=preview" >> "$GITHUB_OUTPUT"
+            echo "LAB137 signing is not registered yet. Only a separately packaged preview will be published." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "upgrade=unknown" >> "$GITHUB_OUTPUT"
+            test -n "$KEY_B64" && test -n "$LAB137_ANDROID_KEYSTORE_PASSWORD"
+            if ! [[ "$CERT_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Register the public LAB137 certificate fingerprint and both signing secrets."
+              exit 1
+            fi
+            umask 077
+            printf '%s' "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/lab137-signing.p12"
+            test -s "$RUNNER_TEMP/lab137-signing.p12"
+            keytool -exportcert -alias lab137-android -storetype PKCS12 -keystore "$RUNNER_TEMP/lab137-signing.p12" -storepass:env LAB137_ANDROID_KEYSTORE_PASSWORD -file "$RUNNER_TEMP/lab137-signing-public.der"
+            actual=$(sha256sum "$RUNNER_TEMP/lab137-signing-public.der" | cut -d' ' -f1)
+            if [ "$actual" != "$CERT_SHA" ]; then
+              echo "::error::Wrong signing keystore. Recover the original LAB137 key; never rotate it silently."
+              exit 1
+            fi
+            echo "mode=permanent" >> "$GITHUB_OUTPUT"
           fi
+      - name: Build verified offline Android app
+        working-directory: lab137tv/word-search/android
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          LAB137_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/lab137-signing.p12
+          LAB137_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.LAB137_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ "$MODE" = permanent ]; then
+            gradle :app:assembleRelease --no-daemon
+          else
+            gradle :app:assembleDebug --no-daemon
+          fi
+      - name: Verify APK package, content and signing
+        id: verify
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          CERT_SHA: ${{ vars.LAB137_ANDROID_CERT_SHA256 }}
+        run: |
+          if [ "$MODE" = permanent ]; then
+            name=LAB137TV-Word-Search-0.3.0.apk
+            cp lab137tv/word-search/android/app/build/outputs/apk/release/app-release.apk "$name"
+            pkg=com.lab137.tv.wordsearch.release
+            tag=lab137tv-word-search-v0.3.0
+          else
+            name=LAB137TV-Word-Search-0.3.0-Preview.apk
+            cp lab137tv/word-search/android/app/build/outputs/apk/debug/app-debug.apk "$name"
+            pkg=com.lab137.tv.wordsearch.release.preview03
+            tag=lab137tv-word-search-v0.3.0-preview
+          fi
+          certs=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$name")
+          echo "$certs"
+          actual=$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          test -n "$actual"
+          if [ "$MODE" = permanent ] && [ "$actual" != "$CERT_SHA" ]; then
+            echo "::error::APK certificate does not match the registered LAB137 signing identity."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$name" | grep -F "package: name='$pkg'"
+          unzip -l "$name" | grep -F 'assets/sky.js'
+          unzip -p "$name" assets/index.html | grep -F 'sky.js?v=0.3.0'
+          sha256sum "$name"
+          echo "apk=$name" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Verified signing certificate: $actual" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary private key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/lab137-signing.p12" "$RUNNER_TEMP/lab137-signing-public.der"
       - uses: actions/upload-artifact@v4
         with:
-          name: LAB137TV-Word-Search-Android-0.2.0
-          path: LAB137TV-Word-Search-0.2.0*.apk
-      - name: Publish Android playtest
+          name: LAB137TV-Word-Search-Android-0.3.0
+          path: ${{ steps.verify.outputs.apk }}
+      - name: Publish immutable Android build
         env:
           GH_TOKEN: ${{ github.token }}
-          UPGRADE: ${{ steps.upgrade.outputs.upgrade }}
+          MODE: ${{ steps.signing.outputs.mode }}
+          APK: ${{ steps.verify.outputs.apk }}
+          TAG: ${{ steps.verify.outputs.tag }}
         run: |
-          notes="Visual polish: etched frosted glass, 15% larger Crumb, shiny rubber buttons that squish on his landings, and independent viewing/accessibility options. 227 themes. Debug-signed. Existing installation compatibility: $UPGRADE. If Android refuses the standard update, use the Side-by-Side APK to preserve the old app and its data."
-          if gh release view lab137tv-word-search-v0.2.0 >/dev/null 2>&1; then
-            echo "Release already exists; keeping its signed APKs unchanged."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "This version is already published. Signed APKs are immutable."
+            exit 0
+          fi
+          notes="0.3.0 — subtle northern lights and dark horizon, glass-filtered sky, live viewing previews and explicit Apply/Cancel, high-visibility selection and clue. Offline. Tested puzzle engine and browser touch interface."
+          if [ "$MODE" = permanent ]; then
+            notes="$notes Permanent LAB137 signing identity verified. New stable application ID: com.lab137.tv.wordsearch.release. Install once alongside legacy test apps, then subsequent releases with the same key and ID can update normally."
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "LAB137TV Word Search 0.3.0" --notes "$notes"
           else
-            gh release create lab137tv-word-search-v0.2.0 LAB137TV-Word-Search-0.2.0*.apk --target "$GITHUB_SHA" --prerelease --title "LAB137TV Word Search 0.2.0" --notes "$notes"
+            notes="$notes Debug-signed isolated preview. Permanent signing is pending the owner-controlled setup. Old installations and their saves remain intact."
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --title "LAB137TV Word Search 0.3.0 Preview" --notes "$notes"
           fi

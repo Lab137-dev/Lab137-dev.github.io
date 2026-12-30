@@ -1,11 +1,11 @@
-# LAB137TV · Crumb’s Word Search — 0.2.0
+# LAB137TV · Crumb’s Word Search — 0.3.0
 
 A word-search game module with the LAB137TV television layout, a frameless backlit frosted-glass surface, suspended letters with offset shadows, and Crumb walking around and climbing switchback stairs behind the panel. Crumb's soot palette, fur and facial geometry are adapted from the existing LAB-137 Crumb renderer.
 
 ## Play
 
 - Browser preview: https://lab137-dev.github.io/lab137tv/word-search/
-- Android playtest release: https://github.com/Lab137-dev/Lab137-dev.github.io/releases/tag/lab137tv-word-search-v0.2.0
+- Android playtest release: https://github.com/Lab137-dev/Lab137-dev.github.io/releases/tag/lab137tv-word-search-v0.3.0-preview
 - Touch or use the D-pad / arrow keys; select the first and last letter of the word. Enter/OK selects, Back cancels the selection or exits the game.
 - **Classic** shows the word list. **Mystery** shows total count and found words. **Blind** shows found words without the total.
 - Easy: 10×10, horizontal and vertical forwards. Medium: 12×12, additional backwards and diagonal directions. Hard: 15×15, all eight directions. The number of words can vary with the theme's eligible words.
@@ -15,13 +15,15 @@ A word-search game module with the LAB137TV television layout, a frameless backl
 
 ## Build and test
 
-The Android wrapper bundles the web module as offline assets inside a WebView; no network permission or external services. The Android project supports a landscape tablet and Android TV launcher. The first version is a debug-signed sideload playtest, not a Play Store release. A production signing key will be needed before shipping stable upgrades.
+The Android wrapper bundles the web module as offline assets inside a WebView; no network permission or external services. The Android project supports a landscape tablet and Android TV launcher. The preview is debug-signed with a version-specific test package. The permanent release uses the shared LAB137 owner-controlled PKCS12 signing key and stable application ID com.lab137.tv.wordsearch.release. The older v0.1/v0.2 debug packages cannot be upgraded by this new signing key; they can be left installed. Permanent versions will upgrade in place.
 
-GitHub Actions builds and verifies the APK, then publishes the first version as a prerelease. To build locally, use Java 17, Gradle 8.9 and Android SDK 35, then run:
+GitHub Actions builds and verifies a preview until release signing is configured. Once the owner installs the signing secrets, the workflow builds and verifies the permanent release instead. To build locally, use Java 17, Gradle 8.9 and Android SDK 35, then run:
 
 ```
 cd android
-gradle :app:assembleStandardDebug :app:assembleSideBySideDebug
+gradle :app:assembleDebug
+# Permanent release only with the LAB137 signing environment configured:
+gradle :app:assembleRelease
 ```
 
 Run engine checks with `node tests/engine.test.cjs`. Run the UI test with Playwright installed and Chromium available (`node tests/ui.test.cjs`).
@@ -40,3 +42,12 @@ The shared engine is separated from the UI, and theme data is platform neutral. 
 - The original local save format and puzzle generator are preserved. Browser settings migrate automatically.
 
 The default APK has the existing package ID; if Android rejects it due to a different CI debug signature, use the separate side-by-side APK (which leaves the original app and its data intact). The separate Android install has its own save storage. These are test APKs; use a securely managed signing key for production upgrades.
+
+## 0.3.0 — Night sky and accessible controls
+
+- Animated dark horizon and soft northern-lights curtains, sampled through the etched glass; independent light toggle and static scene for reduced-motion preferences.
+- Explicit Apply/Cancel and live visual previews; every viewing preference is restored with the puzzle on restart. Cancel restores the previous appearance.
+- Amber solid first-letter selection, bright cyan clue, strong keyboard focus, and higher-contrast word outlines.
+- Distinct high-contrast neutral glass and warm matte low-glare preset.
+- Offline asset cache disabled in Android to prevent mixed-version resources.
+- Shared signing contract: see [LAB137 Android signing](../../tools/android-signing/README.md) from the repository root. The permanent Android application ID is never changed after setup.
