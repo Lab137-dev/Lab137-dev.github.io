@@ -1,0 +1,56 @@
+name: LAB137TV Word Search Android
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lab137tv/word-search/**'
+      - '.github/workflows/lab137tv-word-search-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test puzzle generator
+        run: node lab137tv/word-search/tests/engine.test.cjs
+      - name: Browser UI smoke test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          node lab137tv/word-search/tests/ui.test.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Assemble offline Android playtest
+        working-directory: lab137tv/word-search/android
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Verify signed APK
+        run: |
+          cp lab137tv/word-search/android/app/build/outputs/apk/debug/app-debug.apk LAB137TV-Word-Search-0.1.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose LAB137TV-Word-Search-0.1.0.apk
+          sha256sum LAB137TV-Word-Search-0.1.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LAB137TV-Word-Search-Android
+          path: LAB137TV-Word-Search-0.1.0.apk
+      - name: Publish Android playtest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view lab137tv-word-search-v0.1.0 >/dev/null 2>&1; then
+            gh release upload lab137tv-word-search-v0.1.0 LAB137TV-Word-Search-0.1.0.apk --clobber
+          else
+            gh release create lab137tv-word-search-v0.1.0 LAB137TV-Word-Search-0.1.0.apk --target "$GITHUB_SHA" --prerelease --title "LAB137TV Word Search 0.1.0" --notes "Offline Android playtest: 227 themes, touch and D-pad controls, Classic/Mystery/Blind visibility, and animated Crumb. Debug-signed for sideloading."
+          fi

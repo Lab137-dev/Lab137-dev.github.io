@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.lab137.tv.wordsearch'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.lab137.tv.wordsearch'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.assets.srcDirs = [layout.buildDirectory.dir("generated/wordsearchAssets")]
+    }
+}
+tasks.register('syncGameAssets', Sync) {
+    from(rootProject.file('..')) {
+        include 'index.html', 'style.css', 'engine.js', 'themes.js', 'crumb.js', 'game.js'
+    }
+    into(layout.buildDirectory.dir("generated/wordsearchAssets"))
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('syncGameAssets') }
