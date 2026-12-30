@@ -10,6 +10,7 @@ permissions:
   contents: write
 jobs:
   android:
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[web-only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -88,8 +89,7 @@ jobs:
         run: |
           notes="Visual polish: etched frosted glass, 15% larger Crumb, shiny rubber buttons that squish on his landings, and independent viewing/accessibility options. 227 themes. Debug-signed. Existing installation compatibility: $UPGRADE. If Android refuses the standard update, use the Side-by-Side APK to preserve the old app and its data."
           if gh release view lab137tv-word-search-v0.2.0 >/dev/null 2>&1; then
-            gh release upload lab137tv-word-search-v0.2.0 LAB137TV-Word-Search-0.2.0*.apk --clobber
-            gh release edit lab137tv-word-search-v0.2.0 --notes "$notes"
+            echo "Release already exists; keeping its signed APKs unchanged."
           else
             gh release create lab137tv-word-search-v0.2.0 LAB137TV-Word-Search-0.2.0*.apk --target "$GITHUB_SHA" --prerelease --title "LAB137TV Word Search 0.2.0" --notes "$notes"
           fi
