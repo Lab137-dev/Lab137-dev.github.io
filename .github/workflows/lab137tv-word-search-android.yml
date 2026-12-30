@@ -46,24 +46,50 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Assemble offline Android playtest
+      - name: Assemble offline Android playtests
         working-directory: lab137tv/word-search/android
-        run: gradle :app:assembleDebug --no-daemon
-      - name: Verify signed APK
+        run: gradle :app:assembleStandardDebug :app:assembleSideBySideDebug --no-daemon
+      - name: Verify signed APKs
         run: |
-          cp lab137tv/word-search/android/app/build/outputs/apk/debug/app-debug.apk LAB137TV-Word-Search-0.1.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose LAB137TV-Word-Search-0.1.0.apk
-          sha256sum LAB137TV-Word-Search-0.1.0.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LAB137TV-Word-Search-Android
-          path: LAB137TV-Word-Search-0.1.0.apk
-      - name: Publish Android playtest
+          cp lab137tv/word-search/android/app/build/outputs/apk/standard/debug/app-standard-debug.apk LAB137TV-Word-Search-0.2.0.apk
+          cp lab137tv/word-search/android/app/build/outputs/apk/sideBySide/debug/app-sideBySide-debug.apk LAB137TV-Word-Search-0.2.0-Side-by-Side.apk
+          for apk in LAB137TV-Word-Search-0.2.0*.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+            sha256sum "$apk"
+          done
+      - name: Compare previous signing certificate
+        id: upgrade
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view lab137tv-word-search-v0.1.0 >/dev/null 2>&1; then
-            gh release upload lab137tv-word-search-v0.1.0 LAB137TV-Word-Search-0.1.0.apk --clobber
+          mkdir -p "$RUNNER_TEMP/previous"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if gh release download lab137tv-word-search-v0.1.0 -p LAB137TV-Word-Search-0.1.0.apk -D "$RUNNER_TEMP/previous"; then
+            old=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/LAB137TV-Word-Search-0.1.0.apk" | grep 'certificate SHA-256 digest')
+            new=$("$signer" verify --print-certs LAB137TV-Word-Search-0.2.0.apk | grep 'certificate SHA-256 digest')
+            if [ "$old" = "$new" ]; then
+              echo "upgrade=compatible" >> "$GITHUB_OUTPUT"
+              echo "The standard APK can upgrade 0.1.0 without removing the existing installation." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "upgrade=side-by-side" >> "$GITHUB_OUTPUT"
+              echo "Debug certificates differ. Use the side-by-side APK to retain the original installation." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
-            gh release create lab137tv-word-search-v0.1.0 LAB137TV-Word-Search-0.1.0.apk --target "$GITHUB_SHA" --prerelease --title "LAB137TV Word Search 0.1.0" --notes "Offline Android playtest: 227 themes, touch and D-pad controls, Classic/Mystery/Blind visibility, and animated Crumb. Debug-signed for sideloading."
+            echo "upgrade=unknown" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LAB137TV-Word-Search-Android-0.2.0
+          path: LAB137TV-Word-Search-0.2.0*.apk
+      - name: Publish Android playtest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPGRADE: ${{ steps.upgrade.outputs.upgrade }}
+        run: |
+          notes="Visual polish: etched frosted glass, 15% larger Crumb, shiny rubber buttons that squish on his landings, and independent viewing/accessibility options. 227 themes. Debug-signed. Existing installation compatibility: $UPGRADE. If Android refuses the standard update, use the Side-by-Side APK to preserve the old app and its data."
+          if gh release view lab137tv-word-search-v0.2.0 >/dev/null 2>&1; then
+            gh release upload lab137tv-word-search-v0.2.0 LAB137TV-Word-Search-0.2.0*.apk --clobber
+            gh release edit lab137tv-word-search-v0.2.0 --notes "$notes"
+          else
+            gh release create lab137tv-word-search-v0.2.0 LAB137TV-Word-Search-0.2.0*.apk --target "$GITHUB_SHA" --prerelease --title "LAB137TV Word Search 0.2.0" --notes "$notes"
           fi

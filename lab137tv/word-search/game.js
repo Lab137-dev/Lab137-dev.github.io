@@ -1,15 +1,18 @@
 (function(){
 "use strict";
 const E=window.WordSearch,themes=window.WORD_THEMES,$=id=>document.getElementById(id),grid=$('letters'),glass=$('glass'),marks=$('marks'),mctx=marks.getContext('2d');
-const key="lab137tv.wordsearch.v1",defaults={difficulty:'medium',visibility:'classic',theme:'random',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches};
+const key="lab137tv.wordsearch.v1",defaults={difficulty:'medium',visibility:'classic',theme:'random',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,viewMode:'studio',letterSize:'normal',uiSize:'normal',depth:true,stairs:true};
 let state={...defaults},puzzle,found=[],first=null,cursor=0,clue=null,touchMode=false,preview=null,flash=null,previousTheme=-1;
 const colors=['#188e82','#a3703b','#875b99','#417d9c','#a25862','#6f8648','#9b7b36'];
-const scene=CrumbScene($('behind'),$('crumb'));
+const scene=CrumbScene($('behind'),$('crumb'),$('glassTexture'));
 function makeSeed(){let v=new Uint32Array(1);if(window.crypto?.getRandomValues)window.crypto.getRandomValues(v);else v[0]=Date.now()>>>0;return v[0]||1;}
 function load(){
  try{const saved=JSON.parse(localStorage.getItem(key));if(!saved)return false;state={...defaults,...saved.options};
  if(!E.LEVELS[state.difficulty])state.difficulty=defaults.difficulty;
  if(!['classic','mystery','blind'].includes(state.visibility))state.visibility='classic';
+ if(!['studio','contrast','comfort'].includes(state.viewMode))state.viewMode=defaults.viewMode;
+ if(!['normal','large','xl'].includes(state.letterSize))state.letterSize=defaults.letterSize;
+ if(!['normal','large'].includes(state.uiSize))state.uiSize=defaults.uiSize;
  const index=themes.findIndex(t=>t.title===saved.puzzle?.title);if(index<0||!E.LEVELS[saved.puzzle.level])return false;
  puzzle=E.generate(themes[index],saved.puzzle.level,saved.puzzle.seed);previousTheme=index;state.difficulty=puzzle.level;
  found=(Array.isArray(saved.found)?saved.found:[]).filter(f=>f&&Number.isInteger(f.start)&&Number.isInteger(f.end)&&E.match(puzzle,f.start,f.end)===f.word);
@@ -63,24 +66,29 @@ function lineMark(a,b,color,fill,step,s){
  if(!E.line(puzzle.n,a,b))return;const [x,y]=center(a,s),[xx,yy]=center(b,s);
  mctx.save();mctx.translate(x,y);mctx.rotate(Math.atan2(yy-y,xx-x));const len=Math.hypot(xx-x,yy-y),r=step*.39;
  mctx.beginPath();mctx.moveTo(0,-r);mctx.lineTo(len,-r);mctx.arc(len,0,r,-Math.PI/2,Math.PI/2);mctx.lineTo(0,r);mctx.arc(0,0,r,Math.PI/2,Math.PI*1.5);mctx.closePath();
- mctx.fillStyle=fill;mctx.fill();mctx.strokeStyle=color;mctx.lineWidth=Math.max(1.5,step*.045);mctx.stroke();mctx.restore();
+ mctx.fillStyle=fill;mctx.fill();mctx.strokeStyle=color;mctx.lineWidth=Math.max(state.viewMode==='contrast'?2.4:1.5,step*(state.viewMode==='contrast'?.071:.045));mctx.stroke();mctx.restore();
 }
 function drawMarks(){
  if(!puzzle||!marks.width)return;const s=glass.clientWidth,ratio=Math.min(2,devicePixelRatio||1),step=s*.91/puzzle.n;
  mctx.setTransform(ratio,0,0,ratio,0,0);mctx.clearRect(0,0,s,s);
- found.forEach((f,i)=>lineMark(f.start,f.end,colors[i%colors.length]+'e6',colors[i%colors.length]+'28',step,s));
+ found.forEach((f,i)=>lineMark(f.start,f.end,state.viewMode==='contrast'?'#005c49':colors[i%colors.length]+'e6',state.viewMode==='contrast'?'#55ac8540':colors[i%colors.length]+'28',step,s));
  if(first!==null&&preview!==null&&first!==preview)lineMark(first,preview,'#3b746bbb','#d1f2e66b',step,s);
  if(flash)lineMark(flash.start,flash.end,'#a75c62b0','#e4a2aa30',step,s);
 }
-function resize(){if(!puzzle)return;const size=glass.clientWidth;if(!size)return;const ratio=Math.min(2,devicePixelRatio||1);marks.width=Math.round(size*ratio);marks.height=marks.width;grid.style.setProperty('--letter-size',(size*.91/puzzle.n*.53)+'px');scene.resize(size);drawMarks();}
+function resize(){if(!puzzle)return;const size=glass.clientWidth;if(!size)return;const ratio=Math.min(2,devicePixelRatio||1);marks.width=Math.round(size*ratio);marks.height=marks.width;grid.style.setProperty('--letter-size',(size*.91/puzzle.n*({normal:.53,large:.63,xl:.73}[state.letterSize]||.53))+'px');scene.resize(size);drawMarks();}
 window.addEventListener('resize',resize);
 if(window.ResizeObserver)new ResizeObserver(resize).observe(glass);
 function hint(){const p=puzzle.placements.find(p=>!found.some(f=>f.word===p.word));if(!p)return;clue=p.start;first=null;preview=null;$('status').textContent='Crumb’s clue: '+p.word.length+' letters, beginning at the glowing letter.';updateSelection();scene.cheer();}
-function showOptions(){const d=$('options');$('difficulty').value=state.difficulty;$('visibility').value=state.visibility;$('themeSelect').value=state.theme;$('motion').checked=state.motion;d.showModal();$('difficulty').focus();}
+function applyViewing(){
+ const root=document.documentElement;root.dataset.view=state.viewMode;root.dataset.ui=state.uiSize;root.dataset.depth=state.depth?'on':'off';root.dataset.stairs=state.stairs?'on':'off';
+ scene.setScenery(state.stairs);resize();
+}
+function showOptions(){const d=$('options');$('difficulty').value=state.difficulty;$('visibility').value=state.visibility;$('themeSelect').value=state.theme;$('motion').checked=state.motion;
+ $('viewMode').value=state.viewMode;$('letterSize').value=state.letterSize;$('uiSize').value=state.uiSize;$('depth').checked=state.depth;$('stairs').checked=state.stairs;d.showModal();$('difficulty').focus();}
 const themeSelect=$('themeSelect');
 themeSelect.add(new Option('Surprise me','random'));
 for(const t of [...themes].sort((a,b)=>a.title.localeCompare(b.title)))themeSelect.add(new Option(t.title,t.title));
-$('options').addEventListener('close',()=>{if($('options').returnValue!=='apply')return;const old=state.difficulty;state={difficulty:$('difficulty').value,visibility:$('visibility').value,theme:themeSelect.value,motion:$('motion').checked};scene.setMotion(state.motion);if(old!==state.difficulty)start();else{renderProgress();save();} });
+$('options').addEventListener('close',()=>{if($('options').returnValue!=='apply')return;const old=state.difficulty,oldMotion=state.motion;state={...state,difficulty:$('difficulty').value,visibility:$('visibility').value,theme:themeSelect.value,motion:$('motion').checked,viewMode:$('viewMode').value,letterSize:$('letterSize').value,uiSize:$('uiSize').value,depth:$('depth').checked,stairs:$('stairs').checked};if(oldMotion!==state.motion)scene.setMotion(state.motion);applyViewing();if(old!==state.difficulty)start();else{renderProgress();save();} });
 $('options').addEventListener('cancel',()=>{$('options').returnValue='cancel';});
 $('hint').onclick=hint;$('settings').onclick=showOptions;
 $('new').onclick=()=>{if(found.length&&found.length<puzzle.placements.length){$('confirm').showModal();}else start();};
@@ -102,5 +110,5 @@ document.addEventListener('keydown',e=>{
  }else{e.preventDefault();let i=nav;switch(e.key){case'ArrowLeft':if(i%2===0){grid.children[cursor].focus();return;}i--;break;case'ArrowRight':i=Math.min(3,i+1);break;case'ArrowUp':i=Math.max(0,i-2);break;case'ArrowDown':i=Math.min(3,i+2);break;}if($(navIds[i]).disabled)i=1;$(navIds[i]).focus();}
 });
 if(load()){renderPuzzle();renderProgress();}else start(0);
-scene.setMotion(state.motion);window.addEventListener('pagehide',save);
+scene.setMotion(state.motion);applyViewing();window.addEventListener('pagehide',save);
 })();

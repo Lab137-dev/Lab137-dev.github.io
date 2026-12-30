@@ -6,8 +6,20 @@ android {
         applicationId 'com.lab137.tv.wordsearch'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
+    }
+    flavorDimensions 'installMode'
+    productFlavors {
+        standard {
+            dimension 'installMode'
+            manifestPlaceholders = [appLabel: 'LAB137TV Word Search']
+        }
+        sideBySide {
+            dimension 'installMode'
+            applicationIdSuffix '.v02'
+            manifestPlaceholders = [appLabel: 'Crumb Word Search 0.2 (Test)']
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
